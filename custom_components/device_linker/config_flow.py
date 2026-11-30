@@ -26,6 +26,7 @@ from homeassistant.helpers import device_registry as dr, selector
 from homeassistant.loader import LoaderError, async_get_loaded_integration
 
 from .cleanup import find_leftovers, leftover_label, remove_leftovers
+from .combined import combine_subentries, link_device_ids, link_integrations
 from .const import (
     CONF_ADDED_CONNECTIONS,
     CONF_AUTO_LINK,
@@ -44,6 +45,7 @@ from .const import (
     CONF_MULTI_LINK_INTEGRATIONS,
     CONF_NEVER_SUGGEST,
     CONF_ORIGIN,
+    CONF_PREFERRED_INTEGRATIONS,
     CONF_PREFERRED_MAC_SOURCES,
     CONF_SELECTED_MAC_ADDRESS,
     CONF_SHARED_ID_LINKS,
@@ -57,6 +59,7 @@ from .const import (
     REASON_MAC,
     REASON_NAME,
     REASON_NEARBY_MAC,
+    SUBENTRY_COMBINE,
     SUBENTRY_LINK,
     SUGGESTION_THRESHOLD_MAX,
     SUGGESTION_THRESHOLD_MIN,
@@ -79,11 +82,13 @@ from .manager import (
 from .matching import integration_rank, normalize_mac, shared_id_for
 from .recheck import find_mismatches, unlink_mismatches
 from .registry import (
+    CONFIRMED_MARK,
     already_linked,
     device_has_link,
     devices_in_links,
     get_device,
     hub_entry,
+    hub_links,
     is_hub,
     is_mac,
     is_service,
@@ -564,7 +569,7 @@ class DeviceLinkerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Links are subentries of the hub."""
         if not is_hub(config_entry):
             return {}
-        return {SUBENTRY_LINK: LinkSubentryFlow}
+        return {SUBENTRY_LINK: LinkSubentryFlow, SUBENTRY_COMBINE: CombineSubentryFlow}
 
     @classmethod
     @callback
@@ -1587,6 +1592,136 @@ CONF_UNLINK = "unlink"
 
 # The options form field holding the chosen leftovers.
 CONF_LEFTOVERS = "leftovers"
+
+
+class CombineSubentryFlow(ConfigSubentryFlow):
+    """A combined device for one link: pick the link, then the order in
+    which its integrations are tried."""
+
+    def __init__(self) -> None:
+        """Start with no link picked."""
+        self._link_id: str | None = None
+
+    def _order_schema(self, link_id: str, current: list[str]) -> vol.Schema:
+        settings = hub_links(self._get_entry()).get(link_id) or {}
+        domains = link_integrations(self.hass, link_device_ids(settings))
+        default = [d for d in current if d in domains] + [
+            d for d in domains if d not in current
+        ]
+        return vol.Schema(
+            {
+                vol.Required(
+                    CONF_PREFERRED_INTEGRATIONS, default=default
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=domain, label=_integration_name(self.hass, domain)
+                            )
+                            for domain in default
+                        ],
+                        multiple=True,
+                        sort=False,
+                    )
+                )
+            }
+        )
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Pick the link to combine."""
+        entry = self._get_entry()
+        combined = {
+            sub.data.get(CONF_LINK_ID) for sub in combine_subentries(entry).values()
+        }
+        links = {
+            subentry_id: entry.subentries[subentry_id].title
+            for subentry_id in hub_links(entry)
+            if subentry_id not in combined
+        }
+        if not links:
+            return self.async_abort(reason="no_links_to_combine")
+        if user_input is not None:
+            self._link_id = user_input[CONF_LINK_ID]
+            return await self.async_step_order()
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_LINK_ID): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(value=key, label=title)
+                                for key, title in sorted(
+                                    links.items(), key=lambda item: item[1].casefold()
+                                )
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_order(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Which integrations to send commands through, most preferred first."""
+        assert self._link_id is not None
+        entry = self._get_entry()
+        if user_input is not None:
+            title = entry.subentries[self._link_id].title
+            return self.async_create_entry(
+                title=_combined_title(title),
+                data={
+                    CONF_LINK_ID: self._link_id,
+                    CONF_PREFERRED_INTEGRATIONS: list(
+                        user_input.get(CONF_PREFERRED_INTEGRATIONS) or []
+                    ),
+                },
+                unique_id=self._link_id,
+            )
+        return self.async_show_form(
+            step_id="order",
+            data_schema=self._order_schema(self._link_id, []),
+            description_placeholders={"link": entry.subentries[self._link_id].title},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Change the order."""
+        entry = self._get_entry()
+        subentry = self._get_reconfigure_subentry()
+        link_id = subentry.data.get(CONF_LINK_ID)
+        if link_id not in hub_links(entry):
+            return self.async_abort(reason="link_gone")
+        if user_input is not None:
+            return self.async_update_and_abort(
+                entry,
+                subentry,
+                data={
+                    CONF_LINK_ID: link_id,
+                    CONF_PREFERRED_INTEGRATIONS: list(
+                        user_input.get(CONF_PREFERRED_INTEGRATIONS) or []
+                    ),
+                },
+            )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self._order_schema(
+                link_id, list(subentry.data.get(CONF_PREFERRED_INTEGRATIONS) or [])
+            ),
+            description_placeholders={"link": entry.subentries[link_id].title},
+        )
+
+
+def _combined_title(link_title: str) -> str:
+    """ "Living Room Curtain (3 Devices Linked)" -> "Living Room Curtain (combined)"."""
+    name = link_title.lstrip(CONFIRMED_MARK).strip()
+    name = name.rsplit(" (", 1)[0] if name.endswith(")") else name
+    return f"{name} (combined)"
 
 
 class DeviceLinkerOptionsFlow(config_entries.OptionsFlow):

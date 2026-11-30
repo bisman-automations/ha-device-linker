@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.0] - 2026-11-29
+
+### Added
+
+- **Combined devices.** For a link that is one device seen through several integrations (a curtain over Matter, Bluetooth and the cloud), **Combine devices** adds one device with one light, switch, cover, lock and fan in place of the copies, and hides the copies. Commands go through the integration you put first and move on to the next if it's unavailable or the device doesn't change. The state shown is whichever copy saw the last change, and commands are never copied to the other integrations, so nothing gets switched twice. A power strip gets one switch per outlet. Deleting the combined device shows the copies again. Links themselves work exactly as before.
+
 ## [2.13.5] - 2026-11-21
 
 ### Changed
@@ -302,6 +308,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore the link when the owning integration refreshes the device registry entry.
 - Preserve links during config-entry unloads and remove links when the Device Linker entry is deleted.
 
+[2.14.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.5...v2.14.0
 [2.13.5]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.4...v2.13.5
 [2.13.4]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.3...v2.13.4
 [2.13.3]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.2...v2.13.3

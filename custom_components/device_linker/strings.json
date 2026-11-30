@@ -245,6 +245,47 @@
         "joined": "Added. The devices are now in the link.",
         "no_links": "There are no links yet. Choose a main device, or Manual MAC entry, to make one."
       }
+    },
+    "combine": {
+      "entry_type": "Combined device",
+      "initiate_flow": {
+        "user": "Combine devices",
+        "reconfigure": "Change order"
+      },
+      "step": {
+        "user": {
+          "title": "Combine into one device",
+          "description": "Pick linked devices that are one device seen through several integrations, such as a curtain over Matter, Bluetooth and the cloud. Device Linker adds one device with one light, switch, cover, lock and fan for them, and hides the copies.",
+          "data": {
+            "link_id": "Linked devices"
+          }
+        },
+        "order": {
+          "title": "Which integration first?",
+          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. The state shown is whichever integration saw the last change. Deselect an integration to never send commands through it.",
+          "data": {
+            "preferred_integrations": "Integrations, most preferred first"
+          },
+          "data_description": {
+            "preferred_integrations": "The order you pick them in is the order they're tried."
+          }
+        },
+        "reconfigure": {
+          "title": "Which integration first?",
+          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. Deselect an integration to never send commands through it.",
+          "data": {
+            "preferred_integrations": "Integrations, most preferred first"
+          },
+          "data_description": {
+            "preferred_integrations": "The order you pick them in is the order they're tried."
+          }
+        }
+      },
+      "abort": {
+        "no_links_to_combine": "There are no links to combine. Link the devices first, or every link already has a combined device.",
+        "link_gone": "The link this combined device was for has been deleted.",
+        "reconfigure_successful": "Saved."
+      }
     }
   }
 }

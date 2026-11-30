@@ -11,7 +11,7 @@
 [![Validate](https://github.com/bisman-automations/ha-device-linker/actions/workflows/validate.yml/badge.svg)](https://github.com/bisman-automations/ha-device-linker/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/bisman-automations/ha-device-linker)](LICENSE)
 
-Device Linker adds a shared MAC address connection (or, when the devices have no MAC in common, another shared ID such as a serial number or VIN) to devices that are already in Home Assistant, so Home Assistant can show them together under **Linked devices**. It links registry entries. It does not merge devices, and it does not copy or synchronize their entities.
+Device Linker adds a shared MAC address connection (or, when the devices have no MAC in common, another shared ID such as a serial number or VIN) to devices that are already in Home Assistant, so Home Assistant can show them together under **Linked devices**. It links registry entries. On its own it doesn't merge devices or copy their entities; for a link that is one device seen through several integrations, you can add a [combined device](#combined-devices) that does.
 
 One device is the main device: the one that already has the MAC address, or a MAC you type in. Every other device you pick gets that same MAC address, and Home Assistant treats the shared connection as a link.
 
@@ -139,7 +139,22 @@ The **Suggestions** sensor on the Device Linker device shows how many suggestion
 
 **Configure** on the Device Linker entry has three choices: **Matching settings**, **Recheck automatic links** and **Clean up leftover addresses**. **Matching settings** sets both similarity minimums (from 0.5 to 1) and can turn hardware matching, name matching, or automatic linking on. Similar names are always confirmed by you. **Rescan suggestions** looks again immediately, and **Reset dismissed and unlinked** forgets ignored suggestions and pairs you separated. Both are administrator actions. Registry updates are batched for a couple of seconds so a large UniFi refresh is scanned once. Device Linker also looks again after Home Assistant has finished starting, because other integrations may still be registering devices when Device Linker itself starts.
 
+## Combined devices
+
+Some hardware shows up in Home Assistant more than once: a curtain through Matter, Bluetooth and the cloud, or a plug through its own integration and Matter. Linking shows the copies together, but you still have three lights or three curtains to pick from. A **combined device** stands in for them with one.
+
+On the Device Linker integration page, choose **Combine devices**, pick the link, and pick the integrations in the order commands should try them. Device Linker adds one device with one entity for each light, switch (outlets and plugs), cover, lock and fan the copies share, and hides the copies, so dashboards, voice and automations see one.
+
+- **Commands** go through the first integration you picked. If it's unavailable, the command fails, or the device doesn't show the change within a few seconds, the next one is tried. An integration you didn't pick is never sent commands.
+- **The state** shown is whichever copy saw the last change, so a cloud copy that still shows an old state doesn't win over Bluetooth that just saw the change. The entity's `showing` attribute names that copy, and `entities` lists them all.
+- **Commands are never copied** to the other integrations. It's one device, and a second command could undo the first or move a curtain twice. Instead, after a command the other copies are asked to read the device again, so they catch up on their own.
+- **A power strip** gets one switch per outlet, paired by the outlets' names (Outlet 1, Outlet 2) across the integrations. Something only one integration has, such as a power sensor, is left as it is.
+- **Change order** on the combined device changes the order. Deleting the combined device (or its link, or Device Linker) shows the copies again. A copy you hid yourself stays hidden.
+
+A new light or outlet that appears on one of the devices later is picked up a few seconds after Home Assistant adds it.
+
 ## Cleaning up leftover addresses
+
 
 Deleting a link takes its MAC address or shared ID off the devices Device Linker added it to. Links made by versions before 1.3.0 didn't record which devices those were, so deleting one of them could leave the address behind, and Home Assistant keeps showing those devices as linked.
 

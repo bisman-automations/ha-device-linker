@@ -19,14 +19,29 @@ from typing import Any
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigSubentry
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .combined import (
+    CombinedPlan,
+    async_plans,
+    async_sync_hidden,
+    async_unhide_all,
+    combine_subentries,
+    combined_signature,
+)
 from .const import (
+    COMBINE_DOMAINS,
     CONF_ADDED_CONNECTIONS,
     CONF_CONFIRMED,
     CONF_HUB,
+    CONF_LINK_ID,
     CONF_LINKED_DEVICE_IDS,
     CONF_MAC_ADDRESS,
     CONF_MAIN_DEVICE_ID,
@@ -71,7 +86,10 @@ _LOGGER = logging.getLogger(__name__)
 # ("device_linker", "link_<subentry id>"); they're removed on start.
 LINK_DEVICE_PREFIX = "link_"
 
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "light", "switch", "cover", "lock", "fan"]
+# A new light, outlet or lock on a combined device's devices sets the
+# combined devices up again, after this many seconds of quiet.
+COMBINED_RESCAN_DELAY = 5
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type DeviceLinkerConfigEntry = ConfigEntry[LinkRuntime | None]
@@ -117,6 +135,12 @@ async def async_setup_entry(
 
     entry.async_on_unload(entry.add_update_listener(_async_hub_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Combined devices: hide the copies they stand in for (and unhide copies
+    # no longer combined), and remember what they were set up from.
+    plans = async_plans(hass, entry)
+    await async_sync_hidden(hass, plans)
+    runtime.combined_signature = combined_signature(entry)
+    _watch_combined_devices(hass, entry, plans)
     # Scan after this setup returns. Scanning inline would abort a discovery
     # flow that is in the middle of creating this entry.
     entry.async_create_background_task(
@@ -135,6 +159,9 @@ async def async_unload_entry(
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unload_ok:
         return False
+    if entry.disabled_by is not None:
+        # Turned off: show the copies again until it's turned back on.
+        await async_sync_hidden(hass, [])
     runtime.async_stop()
     if runtime.manager is not None:
         await runtime.manager.async_stop()
@@ -155,13 +182,71 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _remove_owned(registry, settings, keep=None)
     await async_remember_unlinked(hass, pairs)
     await Store(hass, LINKS_STORAGE_VERSION, LINKS_STORAGE_KEY).async_remove()
+    await async_unhide_all(hass)
 
 
 async def _async_hub_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """A link was added, changed, or deleted, or the settings were saved."""
     runtime = entry.runtime_data
-    if isinstance(runtime, LinkRuntime):
-        await runtime.async_reconcile()
+    if not isinstance(runtime, LinkRuntime):
+        return
+    await runtime.async_reconcile()
+    # A combined device whose link was deleted goes with it.
+    links = hub_links(entry)
+    for subentry_id, subentry in combine_subentries(entry).items():
+        if subentry.data.get(CONF_LINK_ID) not in links:
+            hass.config_entries.async_remove_subentry(entry, subentry_id)
+            return  # Removing it calls this again.
+    if combined_signature(entry) != runtime.combined_signature:
+        # A combined device was added, changed or removed, or its link's
+        # devices changed: set its entities up again.
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+@callback
+def _watch_combined_devices(
+    hass: HomeAssistant, entry: ConfigEntry, plans: list[CombinedPlan]
+) -> None:
+    """Set combined devices up again when one of their devices gets a new
+    light, outlet, cover, lock or fan (an integration that loaded late)."""
+    device_ids = {d for plan in plans for d in plan.device_ids}
+    if not device_ids:
+        return
+    pending: list[Any] = []
+
+    @callback
+    def _new_entity(event: Event[er.EventEntityRegistryUpdatedData]) -> bool:
+        if event.data["action"] != "create":
+            return False
+        found = er.async_get(hass).async_get(event.data["entity_id"])
+        return (
+            found is not None
+            and found.device_id in device_ids
+            and found.domain in COMBINE_DOMAINS
+            and found.platform != DOMAIN
+        )
+
+    @callback
+    def _reload(_now: Any) -> None:
+        pending.clear()
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    @callback
+    def _created(_event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        if pending:
+            pending.pop()()
+        pending.append(async_call_later(hass, COMBINED_RESCAN_DELAY, _reload))
+
+    def _stop() -> None:
+        if pending:
+            pending.pop()()
+
+    entry.async_on_unload(
+        hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, _created, event_filter=_new_entity
+        )
+    )
+    entry.async_on_unload(_stop)
 
 
 class LinkRuntime:
@@ -177,6 +262,8 @@ class LinkRuntime:
         )
         self._applied: dict[str, dict[str, Any]] = {}
         self._unsub: Any = None
+        # What the combined devices were set up from (see combined_signature).
+        self.combined_signature: tuple = ()
 
     async def async_start(self) -> None:
         """Undo links deleted while stopped, apply the rest, and keep them."""

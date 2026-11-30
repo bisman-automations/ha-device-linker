@@ -103,6 +103,21 @@ CONF_MERGED_INTO = "merged_into"
 HUB_UNIQUE_ID = DOMAIN
 HUB_TITLE = "Device Linker"
 SUBENTRY_LINK = "link"
+# 2.14.0: a combined device for one link. Its own subentry type, so link
+# payloads (rebuilt from scratch in several places) never carry it.
+SUBENTRY_COMBINE = "combine"
+# The link (subentry id) a combined device stands for, and the integrations
+# to send commands through, most preferred first.
+CONF_LINK_ID = "link_id"
+CONF_PREFERRED_INTEGRATIONS = "preferred_integrations"
+# Identifier value prefix of a combined device (never "link_", which the
+# reconcile removes as a 2.2.0-2.4.0 leftover).
+COMBINED_DEVICE_PREFIX = "combined_"
+# Entity platforms a combined device stands in for.
+COMBINE_DOMAINS = ("light", "switch", "cover", "lock", "fan")
+# Entities Device Linker hid because a combined entity stands in for them.
+COMBINED_STORAGE_KEY = "device_linker.combined"
+COMBINED_STORAGE_VERSION = 1
 CONFIG_VERSION = 3
 # The links the hub last applied, by subentry id, so a link deleted while
 # Device Linker was not running is still undone at the next start.
