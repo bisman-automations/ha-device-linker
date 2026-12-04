@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    async_fire_time_changed,
+    async_mock_service,
+)
 
+from custom_components.device_linker import COMBINED_RESCAN_DELAY
 from custom_components.device_linker.const import (
     CONF_LINK_ID,
     CONF_PREFERRED_INTEGRATIONS,
@@ -18,6 +23,7 @@ from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 from tests.ha.helpers import links, remove_link
 from tests.ha.test_config_flow import _devices, _setup_hub
 from tests.ha.test_multi_link import _link
@@ -324,3 +330,29 @@ async def test_nothing_to_combine_without_links(hass) -> None:
         (hub.entry_id, SUBENTRY_COMBINE), context={"source": SOURCE_USER}
     )
     assert result["reason"] == "no_links_to_combine"
+
+
+async def test_a_light_added_later_sets_the_combined_device_up_again(hass) -> None:
+    """An integration that loads late adds a light to one of the copies'
+    devices: the combined device is set up again to pick it up."""
+    hub, _link_ = await _lamp(hass)
+    cloud_device = er.async_get(hass).async_get(CLOUD).device_id
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        er.async_get(hass).async_get_or_create(
+            "light", "cloudy", "lamp_cloud_night", device_id=cloud_device
+        )
+        await hass.async_block_till_done()
+        async_fire_time_changed(
+            hass, dt_util.utcnow() + timedelta(seconds=COMBINED_RESCAN_DELAY + 1)
+        )
+        await hass.async_block_till_done()
+    reload.assert_called_once_with(hub.entry_id)
+
+
+async def test_combined_device_uses_no_deprecated_device_info(
+    hass, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Device infos are dataclasses from Home Assistant 2026.11: the combined
+    device's is built whole, never changed like a dict."""
+    await _lamp(hass)
+    assert "Detected that custom integration 'device_linker'" not in caplog.text

@@ -215,10 +215,11 @@ def _watch_combined_devices(
     pending: list[Any] = []
 
     @callback
-    def _new_entity(event: Event[er.EventEntityRegistryUpdatedData]) -> bool:
-        if event.data["action"] != "create":
+    def _new_entity(event_data: er.EventEntityRegistryUpdatedData) -> bool:
+        # An event filter gets the event's data, not the event.
+        if event_data["action"] != "create":
             return False
-        found = er.async_get(hass).async_get(event.data["entity_id"])
+        found = er.async_get(hass).async_get(event_data["entity_id"])
         return (
             found is not None
             and found.device_id in device_ids

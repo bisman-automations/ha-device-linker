@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.1] - 2026-12-04
+
+### Fixed
+
+- **Combined devices pick up lights and outlets that appear later.** When an integration that loads late (or a new device) added a light, switch, cover, lock or fan to one of a combined device's copies, the combined device was meant to be set up again to include it. It never was, and Home Assistant logged an error each time any entity was added. It now picks them up a few seconds later, as intended.
+- **Ready for Home Assistant 2027.12.** The combined device's details are now built in the way Home Assistant expects from 2026.11, so it no longer logs a warning saying this will stop working in 2027.12.
+
 ## [2.14.0] - 2026-11-29
 
 ### Added
@@ -308,6 +315,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore the link when the owning integration refreshes the device registry entry.
 - Preserve links during config-entry unloads and remove links when the Device Linker entry is deleted.
 
+[2.14.1]: https://github.com/bisman-automations/ha-device-linker/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.5...v2.14.0
 [2.13.5]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.4...v2.13.5
 [2.13.4]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.3...v2.13.4

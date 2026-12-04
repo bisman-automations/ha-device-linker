@@ -201,21 +201,31 @@ def _device_info(
     )
     source = registry.async_get(first) if first else None
     value = str(settings.get(CONF_MAC_ADDRESS) or "")
-    info = DeviceInfo(
-        identifiers={(DOMAIN, f"{COMBINED_DEVICE_PREFIX}{subentry.subentry_id}")},
-        name=(source.name_by_user or source.name) if source else subentry.title,
-        manufacturer=source.manufacturer if source else None,
-        model=source.model if source else None,
-    )
+    identifiers = {(DOMAIN, f"{COMBINED_DEVICE_PREFIX}{subentry.subentry_id}")}
+    connections: set[tuple[str, str]] = set()
     if value and is_mac(value):
-        info["connections"] = {(dr.CONNECTION_NETWORK_MAC, value)}
+        connections.add((dr.CONNECTION_NETWORK_MAC, value))
     elif value:
-        info["identifiers"] = {*info["identifiers"], (DOMAIN, value)}
+        identifiers.add((DOMAIN, value))
+    suggested_area = None
     if source is not None and source.area_id:
         area = ar.async_get(hass).async_get_area(source.area_id)
         if area is not None:
-            info["suggested_area"] = area.name
-    return info
+            suggested_area = area.name
+    # Built whole with keyword arguments: DeviceInfo is a dataclass from Home
+    # Assistant 2026.11, and setting its keys like a dict is deprecated.
+    extra: dict[str, Any] = {}
+    if connections:
+        extra["connections"] = connections
+    if suggested_area is not None:
+        extra["suggested_area"] = suggested_area
+    return DeviceInfo(
+        identifiers=identifiers,
+        name=(source.name_by_user or source.name) if source else subentry.title,
+        manufacturer=source.manufacturer if source else None,
+        model=source.model if source else None,
+        **extra,
+    )
 
 
 def async_plans(hass: HomeAssistant, hub: ConfigEntry) -> list[CombinedPlan]:
