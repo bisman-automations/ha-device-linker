@@ -97,3 +97,12 @@ def test_the_last_real_change_wins() -> None:
     # A tie goes to the earlier (preferred) copy.
     assert combine.freshest([("a", 10.0), ("b", 10.0)]) == "a"
     assert combine.freshest([]) is None
+
+
+def test_combined_name() -> None:
+    combined_name = combine.combined_name
+    assert combined_name("Bedroom Lamp") == "Bedroom Lamp (Combined)"
+    # Never twice, whatever the case.
+    assert combined_name("Bedroom Lamp (Combined)") == "Bedroom Lamp (Combined)"
+    assert combined_name("Bedroom Lamp (combined) ") == "Bedroom Lamp (Combined)"
+    assert combined_name("") == "(Combined)"

@@ -141,6 +141,7 @@ async def async_setup_entry(
     await async_sync_hidden(hass, plans)
     runtime.combined_signature = combined_signature(entry)
     _watch_combined_devices(hass, entry, plans)
+    _retitle_combined(hass, entry, plans)
     # Scan after this setup returns. Scanning inline would abort a discovery
     # flow that is in the middle of creating this entry.
     entry.async_create_background_task(
@@ -197,10 +198,28 @@ async def _async_hub_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if subentry.data.get(CONF_LINK_ID) not in links:
             hass.config_entries.async_remove_subentry(entry, subentry_id)
             return  # Removing it calls this again.
+    if _retitle_combined(hass, entry, async_plans(hass, entry)):
+        return  # Updating a title calls this again.
     if combined_signature(entry) != runtime.combined_signature:
         # A combined device was added, changed or removed, or its link's
         # devices changed: set its entities up again.
         hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+@callback
+def _retitle_combined(
+    hass: HomeAssistant, entry: ConfigEntry, plans: list[CombinedPlan]
+) -> bool:
+    """Title each combined device's entry like the device ("<name> (Combined)").
+
+    Returns True when a title changed (the update listener runs again).
+    """
+    for plan in plans:
+        subentry = entry.subentries.get(plan.subentry_id)
+        if subentry is not None and plan.name and subentry.title != plan.name:
+            hass.config_entries.async_update_subentry(entry, subentry, title=plan.name)
+            return True
+    return False
 
 
 @callback

@@ -143,13 +143,13 @@ The **Suggestions** sensor on the Device Linker device shows how many suggestion
 
 Some hardware shows up in Home Assistant more than once: a curtain through Matter, Bluetooth and the cloud, or a plug through its own integration and Matter. Linking shows the copies together, but you still have three lights or three curtains to pick from. A **combined device** stands in for them with one.
 
-On the Device Linker integration page, choose **Combine devices**, pick the link, and pick the integrations in the order commands should try them. Device Linker adds one device with one entity for each light, switch (outlets and plugs), cover, lock and fan the copies share, and hides the copies, so dashboards, voice and automations see one.
+On the Device Linker integration page, choose **Combine devices**, pick the link, and put the integrations in the order commands should try them: pick one for **1st (tried first)**, one for **2nd**, and so on, or **Don't use** for an integration that should never get commands. Device Linker adds one device with one entity for each light, switch (outlets and plugs), cover, lock and fan the copies share, and hides the copies, so dashboards, voice and automations see one. The combined device is named after the first copy's device with " (Combined)" after it, such as "Family Room TV Lights (Combined)".
 
 - **Commands** go through the first integration you picked. If it's unavailable, the command fails, or the device doesn't show the change within a few seconds, the next one is tried. An integration you didn't pick is never sent commands.
 - **The state** shown is whichever copy saw the last change, so a cloud copy that still shows an old state doesn't win over Bluetooth that just saw the change. The entity's `showing` attribute names that copy, and `entities` lists them all.
 - **Commands are never copied** to the other integrations. It's one device, and a second command could undo the first or move a curtain twice. Instead, after a command the other copies are asked to read the device again, so they catch up on their own.
 - **A power strip** gets one switch per outlet, paired by the outlets' names (Outlet 1, Outlet 2) across the integrations. Something only one integration has, such as a power sensor, is left as it is.
-- **Change order** on the combined device changes the order. Deleting the combined device (or its link, or Device Linker) shows the copies again. A copy you hid yourself stays hidden.
+- **Change order** on the combined device shows the same places with the current order filled in. To move an integration up, pick it in an earlier place. Deleting the combined device (or its link, or Device Linker) shows the copies again. A copy you hid yourself stays hidden.
 
 A new light or outlet that appears on one of the devices later is picked up a few seconds after Home Assistant adds it.
 

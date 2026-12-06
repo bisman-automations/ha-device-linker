@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.0] - 2026-12-05
+
+### Changed
+
+- **Combined devices are named "… (Combined)".** A combined device, its light (or switch, cover, lock or fan) and its entry on the integration page are now named after the first copy's device with " (Combined)" after it, such as "Family Room TV Lights (Combined)". Existing combined devices are renamed the next time Home Assistant starts; a name you gave the device yourself is kept, and entity IDs don't change.
+- **Integrations can be put in any order.** **Combine devices** and **Change order** now show one dropdown per place (1st, 2nd, …) with the current order filled in, instead of checkboxes that kept the order you ticked them in. To move an integration up, pick it in an earlier place; pick **Don't use** to never send commands through one. Picking the same integration twice, or none, is refused with a message.
+
 ## [2.14.1] - 2026-12-04
 
 ### Fixed
@@ -315,6 +322,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore the link when the owning integration refreshes the device registry entry.
 - Preserve links during config-entry unloads and remove links when the Device Linker entry is deleted.
 
+[2.15.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.14.1...v2.15.0
 [2.14.1]: https://github.com/bisman-automations/ha-device-linker/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.5...v2.14.0
 [2.13.5]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.4...v2.13.5

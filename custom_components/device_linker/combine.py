@@ -48,6 +48,16 @@ class Slot:
         return [m.entity_id for m in self.members]
 
 
+COMBINED_SUFFIX = " (Combined)"
+_COMBINED_SUFFIX = re.compile(r"\s*\(combined\)\s*$", re.IGNORECASE)
+
+
+def combined_name(name: str) -> str:
+    """ "Bedroom Lamp" -> "Bedroom Lamp (Combined)", never twice."""
+    base = _COMBINED_SUFFIX.sub("", name or "").strip()
+    return f"{base}{COMBINED_SUFFIX}" if base else COMBINED_SUFFIX.strip()
+
+
 def name_key(name: str | None) -> str:
     """Compare entity names loosely: case, spaces and punctuation ignored."""
     return re.sub(r"[^a-z0-9]+", " ", (name or "").casefold()).strip()

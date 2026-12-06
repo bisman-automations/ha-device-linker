@@ -26,6 +26,7 @@ from homeassistant.helpers import device_registry as dr, selector
 from homeassistant.loader import LoaderError, async_get_loaded_integration
 
 from .cleanup import find_leftovers, leftover_label, remove_leftovers
+from .combine import combined_name
 from .combined import combine_subentries, link_device_ids, link_integrations
 from .const import (
     CONF_ADDED_CONNECTIONS,
@@ -1602,30 +1603,63 @@ class CombineSubentryFlow(ConfigSubentryFlow):
         """Start with no link picked."""
         self._link_id: str | None = None
 
-    def _order_schema(self, link_id: str, current: list[str]) -> vol.Schema:
+    def _order_domains(self, link_id: str) -> list[str]:
+        """The link's integrations, in its devices' order."""
         settings = hub_links(self._get_entry()).get(link_id) or {}
-        domains = link_integrations(self.hass, link_device_ids(settings))
-        default = [d for d in current if d in domains] + [
-            d for d in domains if d not in current
-        ]
-        return vol.Schema(
-            {
-                vol.Required(
-                    CONF_PREFERRED_INTEGRATIONS, default=default
-                ): selector.SelectSelector(
-                    selector.SelectSelectorConfig(
-                        options=[
-                            selector.SelectOptionDict(
-                                value=domain, label=_integration_name(self.hass, domain)
-                            )
-                            for domain in default
-                        ],
-                        multiple=True,
-                        sort=False,
-                    )
+        return link_integrations(self.hass, link_device_ids(settings))
+
+    def _order_schema(
+        self, link_id: str, current: list[str], shown: dict[str, Any] | None = None
+    ) -> vol.Schema:
+        """One dropdown per place in the order: 1st, 2nd, ...
+
+        Home Assistant's multi-select can't reorder what's picked, so each
+        place picks its integration, or "Don't use". Nothing saved yet means
+        every integration in the link's order.
+        """
+        domains = self._order_domains(link_id)
+        picked = [d for d in current if d in domains]
+        if not picked:
+            picked = domains
+        options = [
+            selector.SelectOptionDict(
+                value=domain, label=_integration_name(self.hass, domain)
+            )
+            for domain in domains
+        ] + [ORDER_SKIP_OPTION]
+        fields: dict[Any, Any] = {}
+        for place in range(1, min(len(domains), MAX_ORDER_PLACES) + 1):
+            key = f"{ORDER_PLACE_PREFIX}{place}"
+            if shown is not None and key in shown:
+                default = shown[key]
+            elif place <= len(picked):
+                default = picked[place - 1]
+            else:
+                default = ORDER_SKIP
+            fields[vol.Required(key, default=default)] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=options,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    sort=False,
                 )
-            }
+            )
+        return vol.Schema(fields)
+
+    @staticmethod
+    def _order_from(user_input: dict[str, Any]) -> tuple[list[str], str | None]:
+        """The picked order and an error key, from the places' answers."""
+        places = sorted(
+            (int(key[len(ORDER_PLACE_PREFIX) :]), value)
+            for key, value in user_input.items()
+            if key.startswith(ORDER_PLACE_PREFIX)
+            and key[len(ORDER_PLACE_PREFIX) :].isdigit()
         )
+        order = [value for _, value in places if value and value != ORDER_SKIP]
+        if not order:
+            return [], "order_none"
+        if len(set(order)) != len(order):
+            return order, "order_twice"
+        return order, None
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -1670,22 +1704,25 @@ class CombineSubentryFlow(ConfigSubentryFlow):
         """Which integrations to send commands through, most preferred first."""
         assert self._link_id is not None
         entry = self._get_entry()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            title = entry.subentries[self._link_id].title
-            return self.async_create_entry(
-                title=_combined_title(title),
-                data={
-                    CONF_LINK_ID: self._link_id,
-                    CONF_PREFERRED_INTEGRATIONS: list(
-                        user_input.get(CONF_PREFERRED_INTEGRATIONS) or []
-                    ),
-                },
-                unique_id=self._link_id,
-            )
+            order, error = self._order_from(user_input)
+            if error is None:
+                title = entry.subentries[self._link_id].title
+                return self.async_create_entry(
+                    title=_combined_title(title),
+                    data={
+                        CONF_LINK_ID: self._link_id,
+                        CONF_PREFERRED_INTEGRATIONS: order,
+                    },
+                    unique_id=self._link_id,
+                )
+            errors["base"] = error
         return self.async_show_form(
             step_id="order",
-            data_schema=self._order_schema(self._link_id, []),
+            data_schema=self._order_schema(self._link_id, [], user_input),
             description_placeholders={"link": entry.subentries[self._link_id].title},
+            errors=errors,
         )
 
     async def async_step_reconfigure(
@@ -1697,31 +1734,43 @@ class CombineSubentryFlow(ConfigSubentryFlow):
         link_id = subentry.data.get(CONF_LINK_ID)
         if link_id not in hub_links(entry):
             return self.async_abort(reason="link_gone")
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_update_and_abort(
-                entry,
-                subentry,
-                data={
-                    CONF_LINK_ID: link_id,
-                    CONF_PREFERRED_INTEGRATIONS: list(
-                        user_input.get(CONF_PREFERRED_INTEGRATIONS) or []
-                    ),
-                },
-            )
+            order, error = self._order_from(user_input)
+            if error is None:
+                return self.async_update_and_abort(
+                    entry,
+                    subentry,
+                    data={CONF_LINK_ID: link_id, CONF_PREFERRED_INTEGRATIONS: order},
+                )
+            errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self._order_schema(
-                link_id, list(subentry.data.get(CONF_PREFERRED_INTEGRATIONS) or [])
+                link_id,
+                list(subentry.data.get(CONF_PREFERRED_INTEGRATIONS) or []),
+                user_input,
             ),
-            description_placeholders={"link": entry.subentries[link_id].title},
+            description_placeholders={"link": subentry.title},
+            errors=errors,
         )
 
 
+# Placing integrations in order: one dropdown per place (order_1, order_2...).
+ORDER_PLACE_PREFIX = "order_"
+MAX_ORDER_PLACES = 10
+ORDER_SKIP = "skip"
+ORDER_SKIP_OPTION = selector.SelectOptionDict(value=ORDER_SKIP, label="Don't use")
+
+
 def _combined_title(link_title: str) -> str:
-    """ "Living Room Curtain (3 Devices Linked)" -> "Living Room Curtain (combined)"."""
+    """ "Living Room Curtain (3 Devices Linked)" -> "Living Room Curtain (Combined)".
+
+    Setup then retitles it after the combined device's own name.
+    """
     name = link_title.lstrip(CONFIRMED_MARK).strip()
     name = name.rsplit(" (", 1)[0] if name.endswith(")") else name
-    return f"{name} (combined)"
+    return combined_name(name)
 
 
 class DeviceLinkerOptionsFlow(config_entries.OptionsFlow):

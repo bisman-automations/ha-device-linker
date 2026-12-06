@@ -262,22 +262,40 @@
         },
         "order": {
           "title": "Which integration first?",
-          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. The state shown is whichever integration saw the last change. Deselect an integration to never send commands through it.",
+          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. The state shown is whichever integration saw the last change. Put the integrations in order below. Pick Don't use for one that should never get commands.",
           "data": {
-            "preferred_integrations": "Integrations, most preferred first"
+            "order_1": "1st (tried first)",
+            "order_2": "2nd",
+            "order_3": "3rd",
+            "order_4": "4th",
+            "order_5": "5th",
+            "order_6": "6th",
+            "order_7": "7th",
+            "order_8": "8th",
+            "order_9": "9th",
+            "order_10": "10th"
           },
           "data_description": {
-            "preferred_integrations": "The order you pick them in is the order they're tried."
+            "order_1": "Commands go through this integration first. Pick Don't use for an integration that should never get commands."
           }
         },
         "reconfigure": {
           "title": "Which integration first?",
-          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. Deselect an integration to never send commands through it.",
+          "description": "Commands for {link} go through the first integration. If it's unavailable or the device doesn't change within a few seconds, the next one is tried. Put the integrations in order below. Pick Don't use for one that should never get commands.",
           "data": {
-            "preferred_integrations": "Integrations, most preferred first"
+            "order_1": "1st (tried first)",
+            "order_2": "2nd",
+            "order_3": "3rd",
+            "order_4": "4th",
+            "order_5": "5th",
+            "order_6": "6th",
+            "order_7": "7th",
+            "order_8": "8th",
+            "order_9": "9th",
+            "order_10": "10th"
           },
           "data_description": {
-            "preferred_integrations": "The order you pick them in is the order they're tried."
+            "order_1": "Commands go through this integration first. Pick Don't use for an integration that should never get commands."
           }
         }
       },
@@ -285,6 +303,10 @@
         "no_links_to_combine": "There are no links to combine. Link the devices first, or every link already has a combined device.",
         "link_gone": "The link this combined device was for has been deleted.",
         "reconfigure_successful": "Saved."
+      },
+      "error": {
+        "order_none": "Pick at least one integration to send commands through.",
+        "order_twice": "Each integration can only be in one place. Pick a different one, or Don't use."
       }
     }
   }

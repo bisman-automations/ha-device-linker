@@ -47,7 +47,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 
-from .combine import Member, Slot, freshest, plan_slots
+from .combine import Member, Slot, combined_name, freshest, plan_slots
 from .const import (
     COMBINE_DOMAINS,
     COMBINED_DEVICE_PREFIX,
@@ -156,6 +156,11 @@ class CombinedPlan:
         self.device_info = device_info
 
     @property
+    def name(self) -> str:
+        """The combined device's name: "<device name> (Combined)"."""
+        return str(self.device_info.get("name") or "")
+
+    @property
     def entity_ids(self) -> set[str]:
         return {e for slot in self.slots for e in slot.entity_ids}
 
@@ -221,7 +226,9 @@ def _device_info(
         extra["suggested_area"] = suggested_area
     return DeviceInfo(
         identifiers=identifiers,
-        name=(source.name_by_user or source.name) if source else subentry.title,
+        name=combined_name(
+            (source.name_by_user or source.name or "") if source else subentry.title
+        ),
         manufacturer=source.manufacturer if source else None,
         model=source.model if source else None,
         **extra,

@@ -81,6 +81,12 @@ class Copies:
         return [service for e, service, _ in self.calls if e == entity_id]
 
 
+def _places(order, total=3) -> dict[str, str]:
+    """The order form's answer: one integration (or "skip") per place."""
+    picked = list(order) + ["skip"] * (total - len(order))
+    return {f"order_{n}": value for n, value in enumerate(picked, start=1)}
+
+
 async def _lamp(hass, *, preferred=("switchbot", "matter", "cloudy")):
     hub = await _setup_hub(hass)
     await _disable_auto_link(hass)
@@ -106,10 +112,10 @@ async def _lamp(hass, *, preferred=("switchbot", "matter", "cloudy")):
     )
     assert result["step_id"] == "order"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PREFERRED_INTEGRATIONS: list(preferred)}
+        result["flow_id"], _places(preferred)
     )
     assert result["type"] == "create_entry"
-    assert result["title"] == "Bedroom Lamp (combined)"
+    assert result["title"] == "Bedroom Lamp (Combined)"
     await hass.async_block_till_done(wait_background_tasks=True)
     return hub, link
 
@@ -129,7 +135,7 @@ async def test_a_combined_light_stands_in_for_the_copies(hass) -> None:
     # One device of ours, linked to the others by the link's MAC.
     device = dr.async_get(hass).async_get(light.device_id)
     assert (dr.CONNECTION_NETWORK_MAC, MAC) in device.connections
-    assert device.name == "Bedroom Lamp BLE"  # named after the preferred copy
+    assert device.name == "Bedroom Lamp BLE (Combined)"  # after the preferred copy
     assert light.config_subentry_id is not None
     # The copies are hidden.
     for entity_id in (MATTER, BLE, CLOUD):
@@ -279,7 +285,7 @@ async def test_changing_the_order(hass) -> None:
     )
     assert result["step_id"] == "reconfigure"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PREFERRED_INTEGRATIONS: ["cloudy", "matter"]}
+        result["flow_id"], _places(["cloudy", "matter"])
     )
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -312,7 +318,7 @@ async def test_a_power_strip_gets_one_switch_per_outlet(hass) -> None:
         result["flow_id"], {CONF_LINK_ID: links(hass)[0].entry_id}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PREFERRED_INTEGRATIONS: ["matter", "cloudy"]}
+        result["flow_id"], _places(["matter", "cloudy"], total=2)
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     switches = sorted(_combined(hass, "switch"), key=lambda e: e.original_name)
@@ -356,3 +362,81 @@ async def test_combined_device_uses_no_deprecated_device_info(
     device's is built whole, never changed like a dict."""
     await _lamp(hass)
     assert "Detected that custom integration 'device_linker'" not in caplog.text
+
+
+async def test_combined_device_is_named_after_the_device(hass) -> None:
+    """The device, its main entity and its entry read "<name> (Combined)"."""
+    hub, _link_ = await _lamp(hass, preferred=("matter", "switchbot", "cloudy"))
+    [light] = _combined(hass)
+    device = dr.async_get(hass).async_get(light.device_id)
+    assert device.name == "Bedroom Lamp (Combined)"
+    assert hass.states.get(light.entity_id).name == "Bedroom Lamp (Combined)"
+    [combined] = [
+        sub for sub in hub.subentries.values() if sub.subentry_type == SUBENTRY_COMBINE
+    ]
+    assert combined.title == "Bedroom Lamp (Combined)"
+
+
+async def test_old_lowercase_titles_are_renamed(hass) -> None:
+    hub, _link_ = await _lamp(hass, preferred=("matter", "switchbot", "cloudy"))
+    [combined] = [
+        sub for sub in hub.subentries.values() if sub.subentry_type == SUBENTRY_COMBINE
+    ]
+    hass.config_entries.async_update_subentry(
+        hub, combined, title="Bedroom Lamp (combined)"
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hub.subentries[combined.subentry_id].title == "Bedroom Lamp (Combined)"
+
+
+async def _reconfigure(hass, hub):
+    [combined_id] = [
+        s for s, sub in hub.subentries.items() if sub.subentry_type == SUBENTRY_COMBINE
+    ]
+    return await hass.config_entries.subentries.async_init(
+        (hub.entry_id, SUBENTRY_COMBINE),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": combined_id},
+    )
+
+
+def _defaults(result) -> dict[str, str]:
+    return {str(key): key.default() for key in result["data_schema"].schema}
+
+
+async def test_the_order_form_shows_each_place(hass) -> None:
+    """One dropdown per place, filled with the saved order, then Don't use."""
+    hub, _link_ = await _lamp(hass, preferred=("cloudy", "matter"))
+    result = await _reconfigure(hass, hub)
+    assert _defaults(result) == {
+        "order_1": "cloudy",
+        "order_2": "matter",
+        "order_3": "skip",
+    }
+    # Moving an integration up is picking it in an earlier place.
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _places(["matter", "switchbot", "cloudy"])
+    )
+    assert result["reason"] == "reconfigure_successful"
+    [combined] = [
+        sub for sub in hub.subentries.values() if sub.subentry_type == SUBENTRY_COMBINE
+    ]
+    assert combined.data[CONF_PREFERRED_INTEGRATIONS] == [
+        "matter",
+        "switchbot",
+        "cloudy",
+    ]
+
+
+async def test_the_order_form_refuses_twice_and_none(hass) -> None:
+    hub, _link_ = await _lamp(hass)
+    result = await _reconfigure(hass, hub)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _places(["matter", "matter"])
+    )
+    assert result["errors"] == {"base": "order_twice"}
+    # What was picked stays on the form.
+    assert _defaults(result)["order_2"] == "matter"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _places([])
+    )
+    assert result["errors"] == {"base": "order_none"}
