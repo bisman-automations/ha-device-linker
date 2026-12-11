@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.1] - 2026-12-11
+
+### Fixed
+
+- **Ready for Home Assistant 2027.12.** Home Assistant 2026.12 logs a warning that combined devices read their device details the old way, which stops working in 2027.12. They don't any more; nothing changes in how they look or work.
+
 ## [2.15.0] - 2026-12-05
 
 ### Changed
@@ -322,6 +328,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore the link when the owning integration refreshes the device registry entry.
 - Preserve links during config-entry unloads and remove links when the Device Linker entry is deleted.
 
+[2.15.1]: https://github.com/bisman-automations/ha-device-linker/compare/v2.15.0...v2.15.1
 [2.15.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.14.1...v2.15.0
 [2.14.1]: https://github.com/bisman-automations/ha-device-linker/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/bisman-automations/ha-device-linker/compare/v2.13.5...v2.14.0

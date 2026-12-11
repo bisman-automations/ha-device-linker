@@ -146,6 +146,7 @@ class CombinedPlan:
         slots: list[Slot],
         device_info: DeviceInfo,
         command_integrations: list[str] | None = None,
+        name: str = "",
     ) -> None:
         self.subentry_id = subentry_id
         # Integrations commands may go through; empty: every one.
@@ -154,11 +155,10 @@ class CombinedPlan:
         self.device_ids = device_ids
         self.slots = slots
         self.device_info = device_info
-
-    @property
-    def name(self) -> str:
-        """The combined device's name: "<device name> (Combined)"."""
-        return str(self.device_info.get("name") or "")
+        # The combined device's name: "<device name> (Combined)". Kept apart
+        # from the device info, which is a dataclass from Home Assistant
+        # 2026.11 and a dict before; reading it like a dict is deprecated.
+        self.name = name
 
     @property
     def entity_ids(self) -> set[str]:
@@ -177,13 +177,33 @@ def plan_combined(
     chosen = [d for d in subentry.data.get(CONF_PREFERRED_INTEGRATIONS) or [] if d]
     preferred = chosen or link_integrations(hass, device_ids)
     slots = plan_slots(link_members(hass, device_ids), preferred, device_ids)
+    source = _source_device(hass, slots, device_ids)
     return CombinedPlan(
         subentry.subentry_id,
         link_id,
         device_ids,
         slots,
-        _device_info(hass, subentry, settings, slots, device_ids),
+        _device_info(hass, subentry, settings, source),
         chosen,
+        name=_device_name(subentry, source),
+    )
+
+
+def _source_device(
+    hass: HomeAssistant, slots: list[Slot], device_ids: list[str]
+) -> dr.DeviceEntry | None:
+    """The preferred copy's device, which the combined device is named after."""
+    first = next(
+        (m.device_id for slot in slots for m in slot.members[:1]),
+        device_ids[0] if device_ids else None,
+    )
+    return dr.async_get(hass).async_get(first) if first else None
+
+
+def _device_name(subentry: ConfigSubentry, source: dr.DeviceEntry | None) -> str:
+    """The combined device's name: "<device name> (Combined)"."""
+    return combined_name(
+        (source.name_by_user or source.name or "") if source else subentry.title
     )
 
 
@@ -191,20 +211,13 @@ def _device_info(
     hass: HomeAssistant,
     subentry: ConfigSubentry,
     settings: dict[str, Any],
-    slots: list[Slot],
-    device_ids: list[str],
+    source: dr.DeviceEntry | None,
 ) -> DeviceInfo:
     """Our device, named and described after the preferred copy's device.
 
     It carries the link's MAC (or shared ID), so Home Assistant shows it
     with the others under Linked devices.
     """
-    registry = dr.async_get(hass)
-    first = next(
-        (m.device_id for slot in slots for m in slot.members[:1]),
-        device_ids[0] if device_ids else None,
-    )
-    source = registry.async_get(first) if first else None
     value = str(settings.get(CONF_MAC_ADDRESS) or "")
     identifiers = {(DOMAIN, f"{COMBINED_DEVICE_PREFIX}{subentry.subentry_id}")}
     connections: set[tuple[str, str]] = set()
@@ -226,9 +239,7 @@ def _device_info(
         extra["suggested_area"] = suggested_area
     return DeviceInfo(
         identifiers=identifiers,
-        name=combined_name(
-            (source.name_by_user or source.name or "") if source else subentry.title
-        ),
+        name=_device_name(subentry, source),
         manufacturer=source.manufacturer if source else None,
         model=source.model if source else None,
         **extra,
